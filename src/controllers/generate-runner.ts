@@ -49,16 +49,16 @@ export class GenerateRunner {
     const logs = await this.git.log(tag);
 
     for (const log of logs) {
-      const raw = log.rawBody ?? '';
+      const raw = log.rawBody;
       if (!raw.includes('[log]')) continue;
 
       const commit = new CommitModel();
 
-      commit.hash = log.hash ?? '';
-      commit.author = log.authorName ?? '';
-      commit.setDate(log.authorDate ?? '');
-      commit.setSubject(log.subject ?? '');
-      commit.setBody(log.body ?? '');
+      commit.hash = log.hash;
+      commit.author = log.authorName;
+      commit.setDate(log.authorDate);
+      commit.setSubject(log.subject);
+      commit.setBody(log.body);
 
       list.push(commit);
     }

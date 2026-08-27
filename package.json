@@ -43,7 +43,6 @@
     "env-paths": "^4.0.0",
     "execa": "^10.0.0",
     "fs-extra": "^11.4.0",
-    "gitlog2": "^5.0.35",
     "inquirer": "^14.0.2",
     "lodash-es": "^4.18.1",
     "log-update": "^8.0.0",

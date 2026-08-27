@@ -1,6 +1,5 @@
 import dedent from 'dedent';
-import { execaSync } from 'execa';
-import { gitlog, type IOptions, type IParseCommit } from 'gitlog2';
+import { execa, execaSync } from 'execa';
 import { exec, spawn } from 'node:child_process';
 import { registry } from 'tsyringe';
 import { KomityError } from '../helpers/errors.js';
@@ -8,6 +7,29 @@ import { Logger } from '../helpers/logger.js';
 import { getDebugger } from '../helpers/pino.js';
 
 export const GitServiceToken = Symbol('GitService');
+
+export interface GitLogEntry {
+  authorDate: string;
+  authorName: string;
+  body: string;
+  hash: string;
+  rawBody: string;
+  subject: string;
+}
+
+// Séparateurs de l'ASCII C0 : `git log` ne les échappe pas et aucun message de
+// commit ne peut en contenir. Un `\n` ou un `|` comme délimiteur casserait dès
+// que `%b` porte plusieurs lignes — ce qui est le cas normal ici.
+const FIELD_SEPARATOR = String.fromCodePoint(0x1f);
+const RECORD_SEPARATOR = String.fromCodePoint(0x1e);
+
+// L'ordre dicte la destructuration dans `parseLog`.
+const LOG_FIELDS = ['%H', '%s', '%b', '%B', '%an', '%ai'] as const;
+const LOG_FORMAT = LOG_FIELDS.join('%x1f') + '%x1e';
+
+// Hérité de l'appel `gitlog2` : une borne haute, pas une pagination. Un
+// changelog qui déborde 10 000 commits depuis le dernier tag n'existe pas.
+const LOG_LIMIT = 10_000;
 
 @registry([{ token: GitServiceToken, useClass: GitService }])
 export class GitService {
@@ -144,17 +166,51 @@ export class GitService {
     }
   }
 
-  public async log(tag: string): Promise<IParseCommit[]> {
-    const options: IOptions = {
-      repo: process.cwd(),
-      fields: ['hash', 'subject', 'body', 'rawBody', 'authorName', 'authorDate'],
-      number: 10_000,
-    };
+  /**
+   * `git log` en direct plutôt que `gitlog2`. Le paquet tirait douze dépendances
+   * pour cet unique appel, dont `@lazy-spawn/stringify` — qui `require`
+   * `crlf-normalize` sans le déclarer. Sous npm/yarn le hoisting plat masque la
+   * dépendance fantôme ; sous pnpm sans hoisting, `generate` mourait sur un
+   * `Cannot find module 'crlf-normalize'`. Rien dans le `package.json` de komity
+   * ne peut réparer ça chez l'installeur : `pnpm.overrides` n'est lu que sur la
+   * racine du projet, pas sur une dépendance publiée.
+   */
+  public async log(tag: string): Promise<GitLogEntry[]> {
+    const parameters = ['log', `--max-count=${LOG_LIMIT.toString()}`, `--pretty=format:${LOG_FORMAT}`];
 
     if (tag) {
-      options.branch = `${tag}..HEAD`;
+      // `--` termine la liste des révisions : sans lui, un tag homonyme d'un
+      // fichier suivi rendrait la plage ambiguë et git refuserait.
+      parameters.push(`${tag}..HEAD`, '--');
     }
 
-    return gitlog(options);
+    getDebugger().info(`git ${parameters.join(' ')}`);
+
+    let stdout: string;
+    try {
+      ({ stdout } = await execa('git', parameters, { cwd: process.cwd() }));
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new KomityError('git-command-failed', `git log failed.`, { command: `git ${parameters.join(' ')}`, stderr: message });
+    }
+
+    return parseLog(stdout);
   }
+}
+
+// Exportée pour le test : c'est la seule logique de `log` qui ne soit pas un
+// passe-plat vers git, et celle qui casse en silence si le découpage dérape.
+export function parseLog(stdout: string): GitLogEntry[] {
+  return (
+    stdout
+      .split(RECORD_SEPARATOR)
+      // `--pretty=format:` sépare les enregistrements par un saut de ligne, qui
+      // suit donc notre propre terminateur et se retrouverait collé au hash.
+      .map((record) => record.replace(/^\r?\n/, ''))
+      .filter((record) => record !== '')
+      .map((record) => {
+        const [hash = '', subject = '', body = '', rawBody = '', authorName = '', authorDate = ''] = record.split(FIELD_SEPARATOR);
+        return { authorDate, authorName, body, hash, rawBody, subject };
+      })
+  );
 }
