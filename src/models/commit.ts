@@ -2,7 +2,7 @@
 // 4 ms par fonction, et `lodash-es` 690 ms contre 2 ms.
 import { format } from 'date-fns/format';
 import { parse } from 'date-fns/parse';
-import capitalize from 'lodash-es/capitalize.js';
+import upperFirst from 'lodash-es/upperFirst.js';
 import { sprintf } from 'sprintf-js';
 import { resolveType } from './commit-types.js';
 
@@ -34,7 +34,9 @@ function sanitizeEntry(entry: string): string {
     .split('\n')
     .filter((line) => line.trim() !== '' && !TRAILER.test(line.trim()))
     .map((line) => {
-      line = capitalize(line);
+      // `upperFirst` et non `capitalize` : ce dernier met aussi tout le reste
+      // en minuscules, et écrasait noms propres, sigles et débuts de phrase.
+      line = upperFirst(line);
 
       if (!line.endsWith('.')) {
         line += '.';

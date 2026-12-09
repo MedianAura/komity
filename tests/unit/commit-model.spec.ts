@@ -57,6 +57,14 @@ describe('CommitModel.setBody', () => {
     expect(entryFor(body)).toBe('Corrige la redirection.');
   });
 
+  // Régression : `capitalize` de lodash met la première lettre en majuscule
+  // et tout le reste en minuscules. Les noms propres, les sigles et les débuts
+  // de phrase après un point sortaient écrasés.
+  it('ne touche qu’à la première lettre de l’entrée', () => {
+    expect(entryFor('[log] le niveau de précision de Québec passe à imprécis. Voir la FAQ')).toBe('Le niveau de précision de Québec passe à imprécis. Voir la FAQ.');
+    expect(entryFor('ajoute la sortie JSON\n\n[log]')).toBe('Ajoute la sortie JSON.');
+  });
+
   it('ne prend pas un marqueur en milieu de mot pour le marqueur', () => {
     expect(entryFor('dialogue [logique] revu\n\n[log]')).toBe('Dialogue [logique] revu.');
   });
